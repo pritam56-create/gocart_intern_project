@@ -1,12 +1,10 @@
 generator client {
-    provider        = "prisma-client-js"
-    previewFeatures = ["driverAdapters"]
+    provider = "prisma-client-js"
 }
 
 datasource db {
-    provider  = "postgresql"
-    url       = env("DATABASE_URL")
-    directUrl = env("DIRECT_URL")
+    provider = "mysql"
+    url      = env("DATABASE_URL")
 }
 
 // Required for creating a User: id, name, email, image, cart (optional JSON string)
@@ -21,7 +19,25 @@ model User {
     ratings     Rating[]
     Address     Address[]
     store       Store?
-    buyerOrders Order[]   @relation("BuyerRelation")
+    buyerOrders Order[]    @relation("BuyerRelation")
+    cartItems   CartItem[]
+    payments    Payment[]
+}
+
+// Persistent Cart items per User
+model CartItem {
+    id        String   @id @default(cuid())
+    userId    String
+    productId String
+    quantity  Int      @default(1)
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+
+    // Relations
+    user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+    product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+    @@unique([userId, productId])
 }
 
 // Required for creating a Product: name, description, mrp, price, images, category, storeId
@@ -31,7 +47,7 @@ model Product {
     description String
     mrp         Float
     price       Float
-    images      String[]
+    images      Json
     category    String
     inStock     Boolean  @default(true)
     storeId     String
@@ -41,6 +57,7 @@ model Product {
     // Relations
     store      Store       @relation(fields: [storeId], references: [id], onDelete: Cascade)
     orderItems OrderItem[]
+    cartItems  CartItem[]
     rating     Rating[]
 }
 
@@ -52,8 +69,16 @@ enum OrderStatus {
 }
 
 enum PaymentMethod {
+    CARD
     COD
-    STRIPE
+    UPI_NETBANKING
+}
+
+enum PaymentStatus {
+    PENDING
+    SUCCESS
+    FAILED
+    REFUNDED
 }
 
 // Required for creating an Order: total, userId, storeId, addressId, isPaid, paymentMethod, isCouponUsed, coupon (JSON), orderItems (nested)
@@ -73,9 +98,32 @@ model Order {
     orderItems    OrderItem[]
 
     // Relations
-    user    User    @relation("BuyerRelation", fields: [userId], references: [id])
-    store   Store   @relation(fields: [storeId], references: [id])
-    address Address @relation(fields: [addressId], references: [id])
+    user     User      @relation("BuyerRelation", fields: [userId], references: [id])
+    store    Store     @relation(fields: [storeId], references: [id])
+    address  Address   @relation(fields: [addressId], references: [id])
+    payments Payment[]
+}
+
+// Payment records: tracks payment method (Card, COD, UPI/NetBanking), Razorpay test/live IDs, and exact amount paid
+model Payment {
+    id                String        @id @default(cuid())
+    orderId           String
+    userId            String
+    paymentMethod     PaymentMethod
+    paymentGateway    String        @default("RAZORPAY_TEST")
+    gatewayChannel    String?       // e.g. CARD, UPI, NETBANKING, COD
+    razorpayOrderId   String?
+    razorpayPaymentId String?       @unique
+    amountPaid        Float
+    currency          String        @default("USD")
+    status            PaymentStatus @default(PENDING)
+    paidAt            DateTime?
+    createdAt         DateTime      @default(now())
+    updatedAt         DateTime      @updatedAt
+
+    // Relations
+    order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+    user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 // Required for creating an OrderItem: orderId, productId, quantity, price
@@ -160,4 +208,22 @@ model Store {
     Product Product[]
     Order   Order[]
     user    User      @relation(fields: [userId], references: [id])
+}
+
+// Contact Us form submissions
+model ContactMessage {
+    id        String   @id @default(cuid())
+    name      String
+    email     String
+    subject   String?
+    message   String   @db.Text
+    status    String   @default("NEW")
+    createdAt DateTime @default(now())
+}
+
+// Newsletter subscribers ("Get Updates")
+model NewsletterSubscriber {
+    id           String   @id @default(cuid())
+    email        String   @unique
+    subscribedAt DateTime @default(now())
 }

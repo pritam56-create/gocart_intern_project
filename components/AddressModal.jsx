@@ -1,9 +1,12 @@
 'use client'
+import { addAddress } from "@/lib/features/address/addressSlice"
 import { XIcon } from "lucide-react"
 import { useState } from "react"
 import { toast } from "react-hot-toast"
+import { useDispatch } from "react-redux"
 
 const AddressModal = ({ setShowAddressModal }) => {
+    const dispatch = useDispatch()
 
     const [address, setAddress] = useState({
         name: '',
@@ -26,6 +29,24 @@ const AddressModal = ({ setShowAddressModal }) => {
     const handleSubmit = async (e) => {
         e.preventDefault()
 
+        let savedAddress = { ...address, id: `addr_${Date.now()}` }
+        try {
+            const user = JSON.parse(localStorage.getItem('gocart_user') || 'null')
+            const res = await fetch('/api/addresses', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ ...address, userId: user?.id || 'user_demo_1' }),
+            })
+            const data = await res.json()
+            if (res.ok && data?.address) {
+                savedAddress = data.address
+            }
+        } catch {
+            // fallback to Redux local state if DB is not connected yet
+        }
+
+        dispatch(addAddress(savedAddress))
+        toast.success('Address saved!')
         setShowAddressModal(false)
     }
 

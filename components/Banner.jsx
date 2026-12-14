@@ -7,9 +7,16 @@ export default function Banner() {
     const [isOpen, setIsOpen] = React.useState(true);
 
     const handleClaim = () => {
+        try {
+            localStorage.setItem('claimedCoupon', 'NEW20');
+            if (navigator?.clipboard?.writeText) {
+                navigator.clipboard.writeText('NEW20').catch(() => {});
+            }
+        } catch {
+            // ignore storage/clipboard errors
+        }
         setIsOpen(false);
-        toast.success('Coupon copied to clipboard!');
-        navigator.clipboard.writeText('NEW20');
+        toast.success('Offer claimed! Coupon NEW20 (20% OFF) copied & ready in Cart.');
     };
 
     return isOpen && (
