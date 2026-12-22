@@ -81,22 +81,62 @@ export default function PaymentPage() {
     }, [cartItems, products])
 
     const completeOrder = async (message, extra = {}) => {
+        const savedUser = (() => {
+            try { return JSON.parse(localStorage.getItem('gocart_user') || 'null') } catch { return null }
+        })()
+
+        const localOrder = {
+            id: `ord_${Date.now()}`,
+            total: orderData?.finalTotal || 0,
+            status: 'ORDER_PLACED',
+            userId: savedUser?.id || 'user_demo_1',
+            user: {
+                name: savedUser?.name || orderData?.selectedAddress?.name || 'Guest User',
+                email: savedUser?.email || orderData?.selectedAddress?.email || 'demo@gocart.com',
+            },
+            address: orderData?.selectedAddress || {
+                name: savedUser?.name || 'Guest User',
+                street: 'Not specified',
+                city: 'City',
+                state: 'State',
+                zip: '000000',
+                country: 'Country',
+                phone: '0000000000',
+            },
+            paymentMethod: selectedMethod,
+            isPaid: Boolean(extra.isPaid),
+            isCouponUsed: Boolean(orderData?.coupon),
+            coupon: orderData?.coupon || {},
+            createdAt: new Date().toISOString(),
+            orderItems: (orderData?.items || []).map((item) => ({
+                product: item,
+                quantity: item.quantity || 1,
+                price: item.price,
+            })),
+        }
+
         try {
-            const savedUser = JSON.parse(localStorage.getItem('gocart_user') || 'null')
+            const existingOrders = JSON.parse(localStorage.getItem('gocart_orders') || '[]')
+            localStorage.setItem('gocart_orders', JSON.stringify([localOrder, ...existingOrders]))
+        } catch {
+            // ignore
+        }
+
+        try {
             await fetch('/api/orders', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    userId: savedUser?.id || 'user_demo_1',
-                    userName: savedUser?.name || orderData?.selectedAddress?.name || 'Guest User',
-                    userEmail: savedUser?.email || orderData?.selectedAddress?.email || 'demo@gocart.com',
+                    userId: localOrder.userId,
+                    userName: localOrder.user.name,
+                    userEmail: localOrder.user.email,
                     storeId: orderData?.items?.[0]?.storeId || 'store_demo_1',
                     items: orderData?.items || [],
-                    total: orderData?.finalTotal || 0,
+                    total: localOrder.total,
                     paymentMethod: selectedMethod,
                     gatewayChannel: extra.channel || selectedMethod,
                     razorpayPaymentId: extra.paymentId || null,
-                    isPaid: Boolean(extra.isPaid),
+                    isPaid: localOrder.isPaid,
                     coupon: orderData?.coupon || null,
                     address: orderData?.selectedAddress || null,
                 }),

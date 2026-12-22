@@ -9,7 +9,31 @@ export default function Orders() {
     const [orders, setOrders] = useState([]);
 
     useEffect(() => {
-        setOrders(orderDummyData)
+        const loadOrders = async () => {
+            let localOrders = [];
+            try {
+                localOrders = JSON.parse(localStorage.getItem('gocart_orders') || '[]');
+            } catch {
+                localOrders = [];
+            }
+
+            try {
+                const user = JSON.parse(localStorage.getItem('gocart_user') || 'null');
+                const query = user?.id ? `?userId=${encodeURIComponent(user.id)}` : '';
+                const res = await fetch(`/api/orders${query}`);
+                const data = await res.json();
+                if (res.ok && Array.isArray(data?.orders) && data.orders.length > 0) {
+                    setOrders(data.orders);
+                    return;
+                }
+            } catch {
+                // fallback to local + dummy orders when MySQL is not connected yet
+            }
+
+            setOrders([...localOrders, ...orderDummyData]);
+        };
+
+        loadOrders();
     }, []);
 
     return (

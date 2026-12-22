@@ -53,7 +53,7 @@ const RazorpayTestModal = ({
         setErrorMsg('')
     }
 
-    const handleSimulateSuccess = (e) => {
+    const handleSimulateSuccess = async (e) => {
         e.preventDefault()
         setErrorMsg('')
 
@@ -68,17 +68,88 @@ const RazorpayTestModal = ({
         }
 
         setStatus('processing')
-        setTimeout(() => {
+        try {
+            const createRes = await fetch('/api/payments/create-order', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ amount }),
+            })
+            const createData = await createRes.json()
+
+            // If real Razorpay Test Keys are configured and SDK loads, open official Razorpay Checkout
+            if (createData?.mode === 'razorpay_sdk' && createData?.keyId && typeof window !== 'undefined') {
+                const loadScript = () =>
+                    new Promise((resolve) => {
+                        if (window.Razorpay) return resolve(true)
+                        const script = document.createElement('script')
+                        script.src = 'https://checkout.razorpay.com/v1/checkout.js'
+                        script.onload = () => resolve(true)
+                        script.onerror = () => resolve(false)
+                        document.body.appendChild(script)
+                    })
+
+                const loaded = await loadScript()
+                if (loaded && window.Razorpay) {
+                    const rzp = new window.Razorpay({
+                        key: createData.keyId,
+                        amount: createData.order.amount,
+                        currency: createData.order.currency,
+                        name: 'GoCart',
+                        description: 'Order Payment',
+                        order_id: createData.order.id,
+                        handler: async (response) => {
+                            const verifyRes = await fetch('/api/payments/verify', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ ...response, mode: 'razorpay_sdk' }),
+                            })
+                            const verifyData = await verifyRes.json()
+                            if (verifyData?.verified) {
+                                setPaymentId(verifyData.paymentId)
+                                setStatus('success')
+                                onPaymentSuccess({
+                                    paymentId: verifyData.paymentId,
+                                    method: activeTab === 'CARD' ? 'CARD' : upiMode,
+                                })
+                            } else {
+                                setStatus('failed')
+                                setErrorMsg('Signature verification failed.')
+                            }
+                        },
+                        modal: {
+                            ondismiss: () => setStatus('idle'),
+                        },
+                    })
+                    rzp.open()
+                    return
+                }
+            }
+
+            // Built-in Razorpay Sandbox Simulator
             const generatedId = `pay_test_${Math.random().toString(36).substring(2, 12)}`
-            setPaymentId(generatedId)
+            const verifyRes = await fetch('/api/payments/verify', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    razorpay_order_id: createData?.order?.id,
+                    razorpay_payment_id: generatedId,
+                    mode: 'sandbox_fallback',
+                }),
+            })
+            const verifyData = await verifyRes.json()
+            const finalPaymentId = verifyData?.paymentId || generatedId
+            setPaymentId(finalPaymentId)
             setStatus('success')
             setTimeout(() => {
                 onPaymentSuccess({
-                    paymentId: generatedId,
+                    paymentId: finalPaymentId,
                     method: activeTab === 'CARD' ? 'CARD' : upiMode,
                 })
-            }, 900)
-        }, 1100)
+            }, 800)
+        } catch {
+            setStatus('failed')
+            setErrorMsg('Payment processing failed. Please try again.')
+        }
     }
 
     const handleSimulateFailure = () => {

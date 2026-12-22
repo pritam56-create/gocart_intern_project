@@ -17,15 +17,35 @@ const Navbar = () => {
     const cartCount = useSelector(state => state.cart.total)
 
     useEffect(() => {
+        const loadUser = async () => {
+            try {
+                const res = await fetch('/api/auth/me')
+                if (res.ok) {
+                    const data = await res.json()
+                    if (data?.user) {
+                        setUser(data.user)
+                        return
+                    }
+                }
+            } catch {
+                // ignore
+            }
+            try {
+                const saved = localStorage.getItem('gocart_user')
+                if (saved) setUser(JSON.parse(saved))
+            } catch {
+                // ignore
+            }
+        }
+        loadUser()
+    }, [])
+
+    const handleLogout = async () => {
         try {
-            const saved = localStorage.getItem('gocart_user')
-            if (saved) setUser(JSON.parse(saved))
+            await fetch('/api/auth/logout', { method: 'POST' })
         } catch {
             // ignore
         }
-    }, [])
-
-    const handleLogout = () => {
         try {
             localStorage.removeItem('gocart_user')
         } catch {

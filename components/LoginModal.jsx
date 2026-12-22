@@ -12,18 +12,16 @@ const LoginModal = ({ isOpen, onClose, onLoginSuccess }) => {
     if (!isOpen) return null
 
     const syncUserToBackend = async (userPayload) => {
-        try {
-            const res = await fetch('/api/auth/login', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(userPayload),
-            })
-            const data = await res.json()
-            if (res.ok && data?.user) return data.user
-        } catch {
-            // fallback to local user if DB is not connected yet
+        const res = await fetch('/api/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(userPayload),
+        })
+        const data = await res.json()
+        if (!res.ok) {
+            throw new Error(data?.error || 'Authentication failed')
         }
-        return userPayload
+        return data?.user || userPayload
     }
 
     const handleSubmit = async (e) => {
@@ -33,37 +31,48 @@ const LoginModal = ({ isOpen, onClose, onLoginSuccess }) => {
             return
         }
 
-        const user = await syncUserToBackend({
-            id: `user_${Date.now()}`,
-            name: mode === 'signup' ? name.trim() : email.split('@')[0],
-            email: email.trim(),
-        })
-
         try {
-            localStorage.setItem('gocart_user', JSON.stringify(user))
-        } catch {
-            // ignore storage errors
-        }
+            const user = await syncUserToBackend({
+                id: `user_${Date.now()}`,
+                name: mode === 'signup' ? name.trim() : email.split('@')[0],
+                email: email.trim(),
+                password,
+                mode,
+            })
 
-        toast.success(mode === 'signup' ? `Welcome to GoCart, ${user.name}!` : `Signed in as ${user.name}`)
-        onLoginSuccess(user)
-        onClose()
+            try {
+                localStorage.setItem('gocart_user', JSON.stringify(user))
+            } catch {
+                // ignore storage errors
+            }
+
+            toast.success(mode === 'signup' ? `Welcome to GoCart, ${user.name}!` : `Signed in as ${user.name}`)
+            onLoginSuccess(user)
+            onClose()
+        } catch (err) {
+            toast.error(err.message)
+        }
     }
 
     const handleDemoLogin = async () => {
-        const demoUser = await syncUserToBackend({
-            id: 'user_demo_1',
-            name: 'GreatStack Demo',
-            email: 'demo@gocart.com',
-        })
         try {
-            localStorage.setItem('gocart_user', JSON.stringify(demoUser))
-        } catch {
-            // ignore
+            const demoUser = await syncUserToBackend({
+                id: 'user_demo_1',
+                name: 'GreatStack Demo',
+                email: 'demo@gocart.com',
+                mode: 'login',
+            })
+            try {
+                localStorage.setItem('gocart_user', JSON.stringify(demoUser))
+            } catch {
+                // ignore
+            }
+            toast.success('Signed in as Demo User!')
+            onLoginSuccess(demoUser)
+            onClose()
+        } catch (err) {
+            toast.error(err.message)
         }
-        toast.success('Signed in as Demo User!')
-        onLoginSuccess(demoUser)
-        onClose()
     }
 
     return (

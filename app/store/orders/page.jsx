@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react"
 import Loading from "@/components/Loading"
 import { orderDummyData } from "@/assets/assets"
+import toast from "react-hot-toast"
 
 export default function StoreOrders() {
     const [orders, setOrders] = useState([])
@@ -11,14 +12,52 @@ export default function StoreOrders() {
 
 
     const fetchOrders = async () => {
-       setOrders(orderDummyData)
-       setLoading(false)
+        try {
+            const res = await fetch('/api/orders')
+            const data = await res.json()
+            if (res.ok && Array.isArray(data?.orders) && data.orders.length > 0) {
+                setOrders(data.orders)
+                setLoading(false)
+                return
+            }
+        } catch {
+            // fallback to local + dummy orders
+        }
+
+        let localOrders = []
+        try {
+            localOrders = JSON.parse(localStorage.getItem('gocart_orders') || '[]')
+        } catch {
+            localOrders = []
+        }
+        setOrders([...localOrders, ...orderDummyData])
+        setLoading(false)
     }
 
     const updateOrderStatus = async (orderId, status) => {
-        // Logic to update the status of an order
+        setOrders((prev) =>
+            prev.map((o) => (o.id === orderId ? { ...o, status } : o))
+        )
 
+        try {
+            const localOrders = JSON.parse(localStorage.getItem('gocart_orders') || '[]')
+            const updatedLocal = localOrders.map((o) => (o.id === orderId ? { ...o, status } : o))
+            localStorage.setItem('gocart_orders', JSON.stringify(updatedLocal))
+        } catch {
+            // ignore
+        }
 
+        try {
+            await fetch(`/api/orders/${orderId}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ status }),
+            })
+        } catch {
+            // ignore if DB not connected yet
+        }
+
+        toast.success(`Order status updated to ${status.replace(/_/g, ' ')}`)
     }
 
     const openModal = (order) => {

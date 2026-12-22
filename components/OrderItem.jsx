@@ -1,15 +1,17 @@
 'use client'
 import Image from "next/image";
-import { DotIcon } from "lucide-react";
+import { DotIcon, FileText } from "lucide-react";
 import { useSelector } from "react-redux";
 import Rating from "./Rating";
 import { useState } from "react";
 import RatingModal from "./RatingModal";
+import InvoiceModal from "./InvoiceModal";
 
 const OrderItem = ({ order }) => {
 
     const currency = process.env.NEXT_PUBLIC_CURRENCY_SYMBOL || '$';
     const [ratingModal, setRatingModal] = useState(null);
+    const [showInvoice, setShowInvoice] = useState(false);
 
     const { ratings } = useSelector(state => state.rating);
 
@@ -55,18 +57,26 @@ const OrderItem = ({ order }) => {
 
                 <td className="text-left space-y-2 text-sm max-md:hidden">
                     <div
-                        className={`flex items-center justify-center gap-1 rounded-full p-1 ${order.status === 'confirmed'
-                            ? 'text-yellow-500 bg-yellow-100'
-                            : order.status === 'delivered'
-                                ? 'text-green-500 bg-green-100'
-                                : 'text-slate-500 bg-slate-100'
+                        className={`flex items-center justify-center gap-1 rounded-full p-1 ${order.status === 'ORDER_PLACED' || order.status === 'confirmed'
+                            ? 'text-yellow-600 bg-yellow-100'
+                            : order.status === 'DELIVERED' || order.status === 'delivered'
+                                ? 'text-green-600 bg-green-100'
+                                : 'text-slate-600 bg-slate-100'
                             }`}
                     >
                         <DotIcon size={10} className="scale-250" />
                         {order.status.split('_').join(' ').toLowerCase()}
                     </div>
+                    <button
+                        type="button"
+                        onClick={() => setShowInvoice(true)}
+                        className="inline-flex items-center gap-1 text-xs text-indigo-600 hover:underline mt-1"
+                    >
+                        <FileText size={13} /> Invoice
+                    </button>
                 </td>
             </tr>
+            {showInvoice && <InvoiceModal order={order} onClose={() => setShowInvoice(false)} />}
             {/* Mobile */}
             <tr className="md:hidden">
                 <td colSpan={5}>
