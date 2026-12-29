@@ -3,14 +3,17 @@ import PageTitle from '@/components/PageTitle'
 import { setProduct } from '@/lib/features/product/productSlice'
 import {
     Activity,
+    Bot,
     CheckCircle2,
     Cpu,
     Database,
     FileSpreadsheet,
     Play,
     RefreshCw,
+    Send,
     ShieldCheck,
     Sliders,
+    Sparkles,
     Upload,
     XCircle,
 } from 'lucide-react'
@@ -71,6 +74,12 @@ export default function FdeConsolePage() {
 
     const [csvText, setCsvText] = useState(SAMPLE_CSV)
     const [importing, setImporting] = useState(false)
+    const [enriching, setEnriching] = useState(false)
+
+    const [copilotQuestion, setCopilotQuestion] = useState('Audit my deployment & checkout readiness')
+    const [copilotAnswer, setCopilotAnswer] = useState('')
+    const [copilotEngine, setCopilotEngine] = useState('')
+    const [askingCopilot, setAskingCopilot] = useState(false)
 
     const [flags, setFlags] = useState({
         enableRazorpayTest: true,
@@ -208,6 +217,53 @@ export default function FdeConsolePage() {
             toast.error(err.message)
         } finally {
             setImporting(false)
+        }
+    }
+
+    const handleAiEnrichCsv = async () => {
+        if (parsedCsvRows.length === 0) {
+            toast.error('Add at least 1 product row in CSV first')
+            return
+        }
+        setEnriching(true)
+        try {
+            const enrichedLines = ['name,category,price,mrp,description']
+            for (const row of parsedCsvRows) {
+                const res = await fetch('/api/ai/enrich-product', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name: row.name, category: row.category, price: row.price }),
+                })
+                const data = await res.json()
+                const desc = data?.description || row.description
+                enrichedLines.push(`${row.name},${row.category},${row.price},${row.mrp},${desc}`)
+            }
+            setCsvText(enrichedLines.join('\n'))
+            toast.success('AI enriched all CSV product descriptions!')
+        } catch {
+            toast.error('Failed to enrich CSV descriptions')
+        } finally {
+            setEnriching(false)
+        }
+    }
+
+    const handleAskCopilot = async (customQ) => {
+        const q = (customQ ?? copilotQuestion).trim()
+        if (!q || askingCopilot) return
+        setAskingCopilot(true)
+        try {
+            const res = await fetch('/api/ai/fde-copilot', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ question: q, telemetry: statusData }),
+            })
+            const data = await res.json()
+            setCopilotAnswer(data?.answer || 'No response')
+            setCopilotEngine(data?.engine || '')
+        } catch {
+            toast.error('AI Copilot request failed')
+        } finally {
+            setAskingCopilot(false)
         }
     }
 
@@ -412,14 +468,24 @@ export default function FdeConsolePage() {
                             </div>
                         )}
 
-                        <button
-                            type="button"
-                            onClick={handleBulkImport}
-                            disabled={importing}
-                            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#072654] text-white text-xs font-semibold hover:bg-[#0b3575] transition disabled:opacity-60"
-                        >
-                            <Upload size={15} /> {importing ? 'Importing...' : `Import ${parsedCsvRows.filter((r) => r.valid).length} Valid Products to Storefront`}
-                        </button>
+                        <div className="flex flex-wrap items-center gap-3">
+                            <button
+                                type="button"
+                                onClick={handleBulkImport}
+                                disabled={importing}
+                                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#072654] text-white text-xs font-semibold hover:bg-[#0b3575] transition disabled:opacity-60"
+                            >
+                                <Upload size={15} /> {importing ? 'Importing...' : `Import ${parsedCsvRows.filter((r) => r.valid).length} Valid Products to Storefront`}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleAiEnrichCsv}
+                                disabled={enriching}
+                                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-indigo-300 bg-indigo-50 text-indigo-700 text-xs font-semibold hover:bg-indigo-100 transition disabled:opacity-60"
+                            >
+                                <Sparkles size={14} /> {enriching ? 'Enriching...' : 'AI Enrich Descriptions'}
+                            </button>
+                        </div>
                     </div>
 
                     {/* Runtime Feature Flags */}
@@ -454,6 +520,76 @@ export default function FdeConsolePage() {
                             ))}
                         </div>
                     </div>
+                </div>
+
+                {/* Section 4: AI FDE Incident & Deployment Copilot */}
+                <div className="mt-8 border border-slate-200 rounded-2xl p-6 bg-white space-y-4">
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                        <div className="flex items-center gap-2.5">
+                            <div className="size-9 rounded-xl bg-[#072654] text-white flex items-center justify-center">
+                                <Bot size={18} />
+                            </div>
+                            <div>
+                                <h2 className="text-base font-semibold text-slate-800">AI FDE Incident &amp; Deployment Copilot</h2>
+                                <p className="text-xs text-slate-500">Analyzes your live MySQL, Razorpay, and runtime telemetry to diagnose issues and generate runbooks</p>
+                            </div>
+                        </div>
+                        {copilotEngine && (
+                            <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                Engine: {copilotEngine}
+                            </span>
+                        )}
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                        {[
+                            'Audit my deployment & checkout readiness',
+                            'Why is Vercel not writing to MySQL?',
+                            'Generate client onboarding runbook',
+                            'Check Razorpay payment readiness',
+                        ].map((preset) => (
+                            <button
+                                key={preset}
+                                type="button"
+                                onClick={() => {
+                                    setCopilotQuestion(preset)
+                                    handleAskCopilot(preset)
+                                }}
+                                className="text-xs px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
+                            >
+                                {preset}
+                            </button>
+                        ))}
+                    </div>
+
+                    <form
+                        onSubmit={(e) => {
+                            e.preventDefault()
+                            handleAskCopilot()
+                        }}
+                        className="flex gap-2"
+                    >
+                        <input
+                            type="text"
+                            value={copilotQuestion}
+                            onChange={(e) => setCopilotQuestion(e.target.value)}
+                            placeholder="Ask FDE Copilot about deployment, MySQL, Razorpay, or client onboarding..."
+                            className="flex-1 rounded-xl border border-slate-300 px-4 py-2.5 text-xs outline-none focus:border-[#072654]"
+                        />
+                        <button
+                            type="submit"
+                            disabled={askingCopilot}
+                            className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#072654] text-white text-xs font-semibold hover:bg-[#0b3575] transition disabled:opacity-60"
+                        >
+                            <Send size={14} /> {askingCopilot ? 'Analyzing...' : 'Ask AI Copilot'}
+                        </button>
+                    </form>
+
+                    {copilotAnswer && (
+                        <pre className="whitespace-pre-wrap rounded-xl bg-slate-50 border border-slate-200 p-4 text-xs text-slate-700 font-sans leading-relaxed">
+                            {copilotAnswer}
+                        </pre>
+                    )}
                 </div>
             </div>
         </div>
