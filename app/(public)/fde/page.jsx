@@ -7,6 +7,7 @@ import {
     CheckCircle2,
     Cpu,
     Database,
+    Download,
     FileSpreadsheet,
     Play,
     RefreshCw,
@@ -14,7 +15,9 @@ import {
     ShieldCheck,
     Sliders,
     Sparkles,
+    Table2,
     Upload,
+    Webhook,
     XCircle,
 } from 'lucide-react'
 import React, { useEffect, useMemo, useState } from 'react'
@@ -24,23 +27,23 @@ import { useDispatch, useSelector } from 'react-redux'
 const FDE_COURSE_MODULES = [
     {
         module: 'Module 1: Deployment & DB Integration',
-        appliedIn: 'MySQL + Prisma ORM, /api/health, and /api/fde/status latency & row-count telemetry',
+        appliedIn: 'MySQL + Prisma ORM, /api/health, /api/fde/status & Live DB Explorer',
     },
     {
         module: 'Module 2: Client Data Onboarding',
-        appliedIn: 'CSV Bulk Catalog Importer with schema validation & one-click storefront sync',
+        appliedIn: 'CSV Bulk Catalog Importer with schema validation & AI description enricher',
     },
     {
         module: 'Module 3: Payment & Gateway Readiness',
-        appliedIn: 'Card / COD / UPI-NetBanking checkout + Razorpay Test SDK & signature verification',
+        appliedIn: 'Card / COD / UPI-NetBanking + Razorpay Test SDK & Webhook Simulator',
     },
     {
         module: 'Module 4: Observability & Smoke Testing',
-        appliedIn: 'Automated API smoke test runner measuring HTTP status & response time (ms)',
+        appliedIn: 'Automated API smoke test runner & live server-side AI diagnostics',
     },
     {
         module: 'Module 5: Runtime Feature Flags',
-        appliedIn: 'Zero-redeploy toggles for payment methods and promotional banners',
+        appliedIn: 'Zero-redeploy toggles controlling live checkout methods & promo banner',
     },
 ]
 
@@ -62,24 +65,50 @@ const SMOKE_ENDPOINTS = [
     { name: 'Auth Session API', url: '/api/auth/me', method: 'GET', accept401: true },
 ]
 
+const DB_TABLES = ['Order', 'Payment', 'Product', 'User', 'Store', 'ContactMessage', 'NewsletterSubscriber']
+
+const TABS = [
+    { id: 'overview', label: 'Overview & Smoke Tests', icon: Activity },
+    { id: 'database', label: 'Live MySQL Explorer', icon: Table2 },
+    { id: 'onboarding', label: 'Client CSV Onboarding', icon: FileSpreadsheet },
+    { id: 'webhooks', label: 'Webhook Simulator', icon: Webhook },
+    { id: 'copilot', label: 'AI FDE Copilot', icon: Bot },
+    { id: 'flags', label: 'Feature Flags', icon: Sliders },
+]
+
 export default function FdeConsolePage() {
     const dispatch = useDispatch()
     const currentProducts = useSelector((state) => state.product.list)
 
+    const [activeTab, setActiveTab] = useState('overview')
+
+    // Telemetry & Smoke Tests
     const [statusData, setStatusData] = useState(null)
     const [loadingStatus, setLoadingStatus] = useState(true)
-
     const [smokeResults, setSmokeResults] = useState([])
     const [runningSmoke, setRunningSmoke] = useState(false)
 
+    // Live DB Explorer
+    const [selectedTable, setSelectedTable] = useState('Order')
+    const [tableRows, setTableRows] = useState([])
+    const [loadingTable, setLoadingTable] = useState(false)
+
+    // CSV Onboarding & AI Enrich
     const [csvText, setCsvText] = useState(SAMPLE_CSV)
     const [importing, setImporting] = useState(false)
     const [enriching, setEnriching] = useState(false)
 
+    // Webhook Simulator
+    const [webhookEvent, setWebhookEvent] = useState('payment.captured')
+    const [webhookLogs, setWebhookLogs] = useState([])
+    const [sendingWebhook, setSendingWebhook] = useState(false)
+
+    // AI Copilot
     const [copilotQuestion, setCopilotQuestion] = useState('Audit my deployment & checkout readiness')
     const [copilotThread, setCopilotThread] = useState([])
     const [askingCopilot, setAskingCopilot] = useState(false)
 
+    // Runtime Feature Flags
     const [flags, setFlags] = useState({
         enableRazorpayTest: true,
         enableCOD: true,
@@ -100,6 +129,25 @@ export default function FdeConsolePage() {
         }
     }
 
+    const fetchTableRows = async (tableName = selectedTable) => {
+        setLoadingTable(true)
+        try {
+            const res = await fetch(`/api/fde/db-explorer?table=${encodeURIComponent(tableName)}`)
+            const data = await res.json()
+            if (res.ok) {
+                setTableRows(data.rows || [])
+            } else {
+                setTableRows([])
+                toast.error(data.error || 'Could not query table')
+            }
+        } catch {
+            setTableRows([])
+            toast.error('Failed to query MySQL table')
+        } finally {
+            setLoadingTable(false)
+        }
+    }
+
     useEffect(() => {
         fetchStatus()
         try {
@@ -110,6 +158,12 @@ export default function FdeConsolePage() {
         }
     }, [])
 
+    useEffect(() => {
+        if (activeTab === 'database') {
+            fetchTableRows(selectedTable)
+        }
+    }, [activeTab, selectedTable])
+
     const toggleFlag = (key) => {
         const updated = { ...flags, [key]: !flags[key] }
         setFlags(updated)
@@ -118,7 +172,7 @@ export default function FdeConsolePage() {
         } catch {
             // ignore
         }
-        toast.success(`Updated flag: ${key} = ${updated[key]}`)
+        toast.success(`Live Flag Updated: ${key} = ${updated[key]}`)
     }
 
     const runSmokeTests = async () => {
@@ -134,13 +188,7 @@ export default function FdeConsolePage() {
                 })
                 const ms = Math.round(performance.now() - t0)
                 const passed = res.ok || (ep.accept401 && res.status === 401)
-                results.push({
-                    name: ep.name,
-                    url: ep.url,
-                    status: res.status,
-                    ms,
-                    passed,
-                })
+                results.push({ name: ep.name, url: ep.url, status: res.status, ms, passed })
             } catch {
                 results.push({
                     name: ep.name,
@@ -153,8 +201,7 @@ export default function FdeConsolePage() {
         }
         setSmokeResults(results)
         setRunningSmoke(false)
-        const passCount = results.filter((r) => r.passed).length
-        toast.success(`Smoke tests finished: ${passCount}/${results.length} passed`)
+        toast.success(`Smoke tests finished: ${results.filter((r) => r.passed).length}/${results.length} passed`)
     }
 
     const parsedCsvRows = useMemo(() => {
@@ -203,7 +250,6 @@ export default function FdeConsolePage() {
             const data = await res.json()
             if (!res.ok) throw new Error(data?.error || 'Import failed')
 
-            // Merge imported products into Redux storefront state immediately
             const existingIds = new Set(currentProducts.map((p) => p.id))
             const newProducts = (data.products || []).filter((p) => !existingIds.has(p.id))
             dispatch(setProduct([...newProducts, ...currentProducts]))
@@ -246,6 +292,40 @@ export default function FdeConsolePage() {
         }
     }
 
+    const handleSimulateWebhook = async () => {
+        setSendingWebhook(true)
+        const payload = {
+            event: webhookEvent,
+            razorpay_order_id: `order_sim_${Date.now()}`,
+            razorpay_payment_id: `pay_sim_${Math.random().toString(36).substring(2, 10)}`,
+            mode: 'sandbox_fallback',
+        }
+        try {
+            const res = await fetch('/api/payments/verify', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+            })
+            const data = await res.json()
+            setWebhookLogs((prev) => [
+                {
+                    id: Date.now(),
+                    time: new Date().toLocaleTimeString(),
+                    event: webhookEvent,
+                    status: res.status,
+                    request: payload,
+                    response: data,
+                },
+                ...prev,
+            ])
+            toast.success(`Webhook ${webhookEvent} verified (HTTP ${res.status})`)
+        } catch {
+            toast.error('Webhook simulation failed')
+        } finally {
+            setSendingWebhook(false)
+        }
+    }
+
     const handleAskCopilot = async (customQ) => {
         const q = (customQ ?? copilotQuestion).trim()
         if (!q || askingCopilot) return
@@ -278,30 +358,62 @@ export default function FdeConsolePage() {
     }
 
     const handleCopilotAction = (action) => {
-        if (action === 'run_smoke') runSmokeTests()
-        else if (action === 'refresh_status') fetchStatus()
-        else if (action === 'ai_enrich') handleAiEnrichCsv()
+        if (action === 'run_smoke') {
+            setActiveTab('overview')
+            runSmokeTests()
+        } else if (action === 'refresh_status') {
+            fetchStatus()
+        } else if (action === 'ai_enrich') {
+            setActiveTab('onboarding')
+            handleAiEnrichCsv()
+        }
+    }
+
+    const handleExportReport = () => {
+        const report = {
+            generatedAt: new Date().toISOString(),
+            project: 'GoCart FDE Course & Internship Platform',
+            telemetry: statusData,
+            smokeTests: smokeResults,
+            featureFlags: flags,
+            copilotTranscript: copilotThread,
+        }
+        const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' })
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = `gocart-fde-report-${Date.now()}.json`
+        a.click()
+        URL.revokeObjectURL(url)
+        toast.success('Exported FDE Deployment Report (.json)')
     }
 
     return (
         <div className="min-h-screen mx-6 text-slate-800 pb-20">
             <div className="max-w-7xl mx-auto">
                 <PageTitle
-                    heading="FDE Deployment Console"
-                    text="Forward Deployment Engineer (FDE) Course Project — live integration health, smoke tests, client CSV onboarding, and runtime feature flags."
+                    heading="FDE Platform — Full Control Center"
+                    text="Forward Deployment Engineer (FDE) Course Full Workspace: live MySQL explorer, AI Copilot, smoke tests, webhook simulator, CSV onboarding, and feature flags."
                     linkText="Back to Shop"
                     path="/shop"
                 />
 
-                {/* FDE Course Showcase Banner */}
-                <div className="rounded-2xl bg-gradient-to-r from-[#072654] to-[#134691] text-white p-6 mb-8">
+                {/* Top FDE Course Banner */}
+                <div className="rounded-2xl bg-gradient-to-r from-[#072654] to-[#134691] text-white p-6 mb-6">
                     <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
                         <div>
                             <span className="inline-block text-[11px] font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-blue-400/20 text-blue-100 border border-blue-300/30 mb-2">
-                                Forward Deployment Engineer (FDE) Course Showcase
+                                Forward Deployment Engineer (FDE) Course — Full Version
                             </span>
-                            <h2 className="text-lg sm:text-xl font-semibold">GoCart Production Deployment &amp; Client Onboarding Architecture</h2>
+                            <h2 className="text-lg sm:text-xl font-semibold">GoCart Production Deployment &amp; Client Operations Suite</h2>
                         </div>
+                        <button
+                            type="button"
+                            onClick={handleExportReport}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white/15 hover:bg-white/25 border border-white/20 text-xs font-semibold transition"
+                        >
+                            <Download size={14} /> Export FDE Report
+                        </button>
                     </div>
                     <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
                         {FDE_COURSE_MODULES.map((item) => (
@@ -313,126 +425,220 @@ export default function FdeConsolePage() {
                     </div>
                 </div>
 
-                {/* Top Action Bar */}
-                <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-                    <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
-                        <Activity size={16} className="text-green-600" />
-                        <span>Environment: <strong className="text-slate-700">Production / Local</strong></span>
-                        {statusData?.timestamp && (
-                            <span>&bull; Last checked: {new Date(statusData.timestamp).toLocaleTimeString()}</span>
-                        )}
-                    </div>
-                    <div className="flex items-center gap-3">
-                        <button
-                            type="button"
-                            onClick={fetchStatus}
-                            disabled={loadingStatus}
-                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-50 transition"
-                        >
-                            <RefreshCw size={14} className={loadingStatus ? 'animate-spin' : ''} /> Refresh Telemetry
-                        </button>
-                        <button
-                            type="button"
-                            onClick={runSmokeTests}
-                            disabled={runningSmoke}
-                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#072654] text-white text-xs font-semibold hover:bg-[#0b3575] transition"
-                        >
-                            <Play size={14} /> {runningSmoke ? 'Running Smoke Tests...' : 'Run Smoke Tests'}
-                        </button>
-                    </div>
+                {/* FDE Workspace Navigation Tabs */}
+                <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3 mb-6">
+                    {TABS.map((tab) => {
+                        const Icon = tab.icon
+                        const active = activeTab === tab.id
+                        return (
+                            <button
+                                key={tab.id}
+                                type="button"
+                                onClick={() => setActiveTab(tab.id)}
+                                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition ${
+                                    active
+                                        ? 'bg-[#072654] text-white shadow-xs'
+                                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                                }`}
+                            >
+                                <Icon size={15} /> {tab.label}
+                            </button>
+                        )
+                    })}
                 </div>
 
-                {/* Section 1: Integration & Runtime Telemetry Cards */}
-                <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-                    <div className="border border-slate-200 rounded-2xl p-5 bg-white">
-                        <div className="flex items-center justify-between mb-3">
-                            <Database size={20} className="text-indigo-600" />
-                            <span className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${statusData?.database?.connected ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}`}>
-                                {statusData?.database?.connected ? 'Connected' : 'Fallback Mode'}
-                            </span>
+                {/* TAB 1: OVERVIEW & SMOKE TESTS */}
+                {activeTab === 'overview' && (
+                    <div className="space-y-6">
+                        <div className="flex flex-wrap items-center justify-between gap-4">
+                            <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
+                                <Activity size={16} className="text-green-600" />
+                                <span>Environment: <strong className="text-slate-700">Production / Local</strong></span>
+                                {statusData?.timestamp && (
+                                    <span>&bull; Last checked: {new Date(statusData.timestamp).toLocaleTimeString()}</span>
+                                )}
+                            </div>
+                            <div className="flex items-center gap-3">
+                                <button
+                                    type="button"
+                                    onClick={fetchStatus}
+                                    disabled={loadingStatus}
+                                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-50 transition"
+                                >
+                                    <RefreshCw size={14} className={loadingStatus ? 'animate-spin' : ''} /> Refresh Telemetry
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={runSmokeTests}
+                                    disabled={runningSmoke}
+                                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#072654] text-white text-xs font-semibold hover:bg-[#0b3575] transition"
+                                >
+                                    <Play size={14} /> {runningSmoke ? 'Running Smoke Tests...' : 'Run Smoke Tests'}
+                                </button>
+                            </div>
                         </div>
-                        <p className="font-semibold text-slate-800 text-sm">MySQL + Prisma</p>
-                        <p className="text-xs text-slate-500 mt-1">
-                            {statusData?.database?.connected
-                                ? `Latency: ${statusData.database.latencyMs}ms • Products: ${statusData.database.counts?.products ?? 0}`
-                                : 'Waiting for live DATABASE_URL in .env'}
-                        </p>
-                    </div>
 
-                    <div className="border border-slate-200 rounded-2xl p-5 bg-white">
-                        <div className="flex items-center justify-between mb-3">
-                            <ShieldCheck size={20} className="text-blue-600" />
-                            <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-700">
-                                {statusData?.integrations?.razorpay?.configured ? 'Test Keys Active' : 'Sandbox Simulator'}
-                            </span>
-                        </div>
-                        <p className="font-semibold text-slate-800 text-sm">Razorpay Payment</p>
-                        <p className="text-xs text-slate-500 mt-1">
-                            Card, COD &amp; UPI/NetBanking verified via /api/payments
-                        </p>
-                    </div>
-
-                    <div className="border border-slate-200 rounded-2xl p-5 bg-white">
-                        <div className="flex items-center justify-between mb-3">
-                            <Sliders size={20} className="text-emerald-600" />
-                            <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
-                                {statusData?.integrations?.auth?.mode || 'HMAC Signed'}
-                            </span>
-                        </div>
-                        <p className="font-semibold text-slate-800 text-sm">Session Auth</p>
-                        <p className="text-xs text-slate-500 mt-1">
-                            scrypt password hashing + HttpOnly session cookie
-                        </p>
-                    </div>
-
-                    <div className="border border-slate-200 rounded-2xl p-5 bg-white">
-                        <div className="flex items-center justify-between mb-3">
-                            <Cpu size={20} className="text-slate-600" />
-                            <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
-                                {statusData?.runtime?.nodeVersion || 'Node.js'}
-                            </span>
-                        </div>
-                        <p className="font-semibold text-slate-800 text-sm">Runtime Telemetry</p>
-                        <p className="text-xs text-slate-500 mt-1">
-                            Heap: {statusData?.runtime?.heapUsedMb ?? '--'} MB &bull; Uptime: {statusData?.runtime?.uptimeSeconds ?? '--'}s
-                        </p>
-                    </div>
-                </div>
-
-                {/* Section 2: Smoke Test Results (when run) */}
-                {smokeResults.length > 0 && (
-                    <div className="border border-slate-200 rounded-2xl p-6 bg-white mb-8">
-                        <h2 className="text-base font-semibold text-slate-800 mb-4">API &amp; Integration Smoke Test Results</h2>
-                        <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
-                            {smokeResults.map((r) => (
-                                <div key={r.name} className="border border-slate-200 rounded-xl p-3.5 bg-slate-50/60">
-                                    <div className="flex items-center justify-between mb-1">
-                                        <span className="text-xs font-semibold text-slate-700">{r.name}</span>
-                                        {r.passed ? (
-                                            <CheckCircle2 size={16} className="text-emerald-600" />
-                                        ) : (
-                                            <XCircle size={16} className="text-red-500" />
-                                        )}
-                                    </div>
-                                    <p className="text-[11px] font-mono text-slate-500 truncate">{r.url}</p>
-                                    <p className="text-[11px] text-slate-600 mt-1.5">
-                                        HTTP <strong>{r.status}</strong> &bull; {r.ms}ms
-                                    </p>
+                        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                            <div className="border border-slate-200 rounded-2xl p-5 bg-white">
+                                <div className="flex items-center justify-between mb-3">
+                                    <Database size={20} className="text-indigo-600" />
+                                    <span className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${statusData?.database?.connected ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}`}>
+                                        {statusData?.database?.connected ? 'Connected' : 'Fallback Mode'}
+                                    </span>
                                 </div>
-                            ))}
+                                <p className="font-semibold text-slate-800 text-sm">MySQL + Prisma</p>
+                                <p className="text-xs text-slate-500 mt-1">
+                                    {statusData?.database?.connected
+                                        ? `Latency: ${statusData.database.latencyMs}ms • Orders: ${statusData.database.counts?.orders ?? 0} • Payments: ${statusData.database.counts?.payments ?? 0}`
+                                        : 'Waiting for live DATABASE_URL in .env'}
+                                </p>
+                            </div>
+
+                            <div className="border border-slate-200 rounded-2xl p-5 bg-white">
+                                <div className="flex items-center justify-between mb-3">
+                                    <ShieldCheck size={20} className="text-blue-600" />
+                                    <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-700">
+                                        {statusData?.integrations?.razorpay?.configured ? 'Test Keys Active' : 'Sandbox Simulator'}
+                                    </span>
+                                </div>
+                                <p className="font-semibold text-slate-800 text-sm">Razorpay Payment</p>
+                                <p className="text-xs text-slate-500 mt-1">
+                                    Card, COD &amp; UPI/NetBanking verified via /api/payments
+                                </p>
+                            </div>
+
+                            <div className="border border-slate-200 rounded-2xl p-5 bg-white">
+                                <div className="flex items-center justify-between mb-3">
+                                    <Sliders size={20} className="text-emerald-600" />
+                                    <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
+                                        {statusData?.integrations?.auth?.mode || 'HMAC Signed'}
+                                    </span>
+                                </div>
+                                <p className="font-semibold text-slate-800 text-sm">Session Auth</p>
+                                <p className="text-xs text-slate-500 mt-1">
+                                    scrypt password hashing + HttpOnly session cookie
+                                </p>
+                            </div>
+
+                            <div className="border border-slate-200 rounded-2xl p-5 bg-white">
+                                <div className="flex items-center justify-between mb-3">
+                                    <Cpu size={20} className="text-slate-600" />
+                                    <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
+                                        {statusData?.runtime?.nodeVersion || 'Node.js'}
+                                    </span>
+                                </div>
+                                <p className="font-semibold text-slate-800 text-sm">Runtime Telemetry</p>
+                                <p className="text-xs text-slate-500 mt-1">
+                                    Heap: {statusData?.runtime?.heapUsedMb ?? '--'} MB &bull; Uptime: {statusData?.runtime?.uptimeSeconds ?? '--'}s
+                                </p>
+                            </div>
                         </div>
+
+                        {smokeResults.length > 0 && (
+                            <div className="border border-slate-200 rounded-2xl p-6 bg-white">
+                                <h2 className="text-base font-semibold text-slate-800 mb-4">API &amp; Integration Smoke Test Results</h2>
+                                <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                                    {smokeResults.map((r) => (
+                                        <div key={r.name} className="border border-slate-200 rounded-xl p-3.5 bg-slate-50/60">
+                                            <div className="flex items-center justify-between mb-1">
+                                                <span className="text-xs font-semibold text-slate-700">{r.name}</span>
+                                                {r.passed ? (
+                                                    <CheckCircle2 size={16} className="text-emerald-600" />
+                                                ) : (
+                                                    <XCircle size={16} className="text-red-500" />
+                                                )}
+                                            </div>
+                                            <p className="text-[11px] font-mono text-slate-500 truncate">{r.url}</p>
+                                            <p className="text-[11px] text-slate-600 mt-1.5">
+                                                HTTP <strong>{r.status}</strong> &bull; {r.ms}ms
+                                            </p>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
                     </div>
                 )}
 
-                {/* Section 3: Client Catalog Onboarding (CSV Bulk Importer) + Feature Flags */}
-                <div className="grid lg:grid-cols-3 gap-6">
-                    <div className="lg:col-span-2 border border-slate-200 rounded-2xl p-6 bg-white space-y-4">
+                {/* TAB 2: LIVE MYSQL EXPLORER */}
+                {activeTab === 'database' && (
+                    <div className="border border-slate-200 rounded-2xl p-6 bg-white space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                                <h2 className="text-base font-semibold text-slate-800">Live MySQL Database Explorer</h2>
+                                <p className="text-xs text-slate-500">Inspect real-time rows from your connected MySQL tables directly in the browser</p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => fetchTableRows(selectedTable)}
+                                disabled={loadingTable}
+                                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-50 transition"
+                            >
+                                <RefreshCw size={14} className={loadingTable ? 'animate-spin' : ''} /> Refresh Table
+                            </button>
+                        </div>
+
+                        <div className="flex flex-wrap gap-2">
+                            {DB_TABLES.map((t) => (
+                                <button
+                                    key={t}
+                                    type="button"
+                                    onClick={() => setSelectedTable(t)}
+                                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                                        selectedTable === t
+                                            ? 'bg-indigo-600 text-white'
+                                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                                    }`}
+                                >
+                                    {t}
+                                </button>
+                            ))}
+                        </div>
+
+                        {loadingTable ? (
+                            <p className="text-xs text-slate-400 py-8 text-center">Querying MySQL `{selectedTable}`...</p>
+                        ) : tableRows.length === 0 ? (
+                            <p className="text-xs text-slate-500 py-8 text-center bg-slate-50 rounded-xl border border-slate-200">
+                                No rows found in `{selectedTable}` (or MySQL is not connected yet).
+                            </p>
+                        ) : (
+                            <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                                <table className="w-full text-xs text-left">
+                                    <thead className="bg-slate-50 text-slate-600">
+                                        <tr>
+                                            {Object.keys(tableRows[0]).map((col) => (
+                                                <th key={col} className="px-3 py-2 whitespace-nowrap font-semibold">{col}</th>
+                                            ))}
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100">
+                                        {tableRows.map((row, idx) => (
+                                            <tr key={idx} className="hover:bg-slate-50/70">
+                                                {Object.keys(tableRows[0]).map((col) => (
+                                                    <td key={col} className="px-3 py-2 max-w-[220px] truncate text-slate-700">
+                                                        {typeof row[col] === 'object' && row[col] !== null
+                                                            ? JSON.stringify(row[col])
+                                                            : String(row[col] ?? '—')}
+                                                    </td>
+                                                ))}
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
+                    </div>
+                )}
+
+                {/* TAB 3: CLIENT CSV ONBOARDING */}
+                {activeTab === 'onboarding' && (
+                    <div className="border border-slate-200 rounded-2xl p-6 bg-white space-y-4">
                         <div className="flex items-center justify-between flex-wrap gap-2">
                             <div className="flex items-center gap-2">
                                 <FileSpreadsheet size={20} className="text-[#072654]" />
                                 <div>
                                     <h2 className="text-base font-semibold text-slate-800">Client Catalog Onboarding (CSV Bulk Import)</h2>
-                                    <p className="text-xs text-slate-500">Validate and onboard client product catalogs directly into GoCart</p>
+                                    <p className="text-xs text-slate-500">Validate, AI-enrich, and onboard client product catalogs directly into GoCart &amp; MySQL</p>
                                 </div>
                             </div>
                             <button
@@ -460,6 +666,7 @@ export default function FdeConsolePage() {
                                             <th className="px-3 py-2">Product Name</th>
                                             <th className="px-3 py-2">Category</th>
                                             <th className="px-3 py-2">Price</th>
+                                            <th className="px-3 py-2">Description</th>
                                             <th className="px-3 py-2">Schema</th>
                                         </tr>
                                     </thead>
@@ -470,6 +677,7 @@ export default function FdeConsolePage() {
                                                 <td className="px-3 py-2 font-medium text-slate-800">{row.name || '—'}</td>
                                                 <td className="px-3 py-2">{row.category || '—'}</td>
                                                 <td className="px-3 py-2">${row.price}</td>
+                                                <td className="px-3 py-2 max-w-xs truncate text-slate-500">{row.description}</td>
                                                 <td className="px-3 py-2">
                                                     {row.valid ? (
                                                         <span className="text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full font-semibold">Valid</span>
@@ -503,25 +711,179 @@ export default function FdeConsolePage() {
                             </button>
                         </div>
                     </div>
+                )}
 
-                    {/* Runtime Feature Flags */}
+                {/* TAB 4: WEBHOOK SIMULATOR */}
+                {activeTab === 'webhooks' && (
                     <div className="border border-slate-200 rounded-2xl p-6 bg-white space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                                <h2 className="text-base font-semibold text-slate-800">Razorpay Webhook &amp; Payment Event Simulator</h2>
+                                <p className="text-xs text-slate-500">Dispatch synthetic payment events to `/api/payments/verify` and inspect live responses</p>
+                            </div>
+                            <div className="flex items-center gap-2">
+                                <select
+                                    value={webhookEvent}
+                                    onChange={(e) => setWebhookEvent(e.target.value)}
+                                    className="rounded-lg border border-slate-300 px-3 py-2 text-xs outline-none"
+                                >
+                                    <option value="payment.captured">payment.captured</option>
+                                    <option value="payment.authorized">payment.authorized</option>
+                                    <option value="order.paid">order.paid</option>
+                                </select>
+                                <button
+                                    type="button"
+                                    onClick={handleSimulateWebhook}
+                                    disabled={sendingWebhook}
+                                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#072654] text-white text-xs font-semibold hover:bg-[#0b3575] transition"
+                                >
+                                    <Play size={14} /> {sendingWebhook ? 'Sending...' : 'Send Test Event'}
+                                </button>
+                            </div>
+                        </div>
+
+                        {webhookLogs.length === 0 ? (
+                            <p className="text-xs text-slate-400 py-8 text-center bg-slate-50 rounded-xl border border-slate-200">
+                                Click &quot;Send Test Event&quot; to test your payment verification endpoint.
+                            </p>
+                        ) : (
+                            <div className="space-y-3">
+                                {webhookLogs.map((log) => (
+                                    <div key={log.id} className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs space-y-2">
+                                        <div className="flex items-center justify-between">
+                                            <span className="font-semibold text-slate-800">{log.event}</span>
+                                            <span className="text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full font-semibold">
+                                                HTTP {log.status} &bull; {log.time}
+                                            </span>
+                                        </div>
+                                        <pre className="text-[11px] font-mono text-slate-600 overflow-x-auto">
+                                            {JSON.stringify({ request: log.request, response: log.response }, null, 2)}
+                                        </pre>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                )}
+
+                {/* TAB 5: AI FDE COPILOT */}
+                {activeTab === 'copilot' && (
+                    <div className="border border-slate-200 rounded-2xl p-6 bg-white space-y-4">
+                        <div className="flex items-center justify-between flex-wrap gap-2">
+                            <div className="flex items-center gap-2.5">
+                                <div className="size-9 rounded-xl bg-[#072654] text-white flex items-center justify-center">
+                                    <Bot size={18} />
+                                </div>
+                                <div>
+                                    <h2 className="text-base font-semibold text-slate-800">AI FDE Incident &amp; Deployment Copilot</h2>
+                                    <p className="text-xs text-slate-500">Multi-turn live DB &amp; integration diagnostics with one-click remediation actions</p>
+                                </div>
+                            </div>
+                            {copilotThread.length > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => setCopilotThread([])}
+                                    className="text-xs text-slate-500 hover:text-slate-700"
+                                >
+                                    Clear Thread
+                                </button>
+                            )}
+                        </div>
+
+                        <div className="flex flex-wrap gap-2">
+                            {[
+                                'Audit my deployment & checkout readiness',
+                                'Why is Vercel not writing to MySQL?',
+                                'Generate client onboarding runbook',
+                                'Check Razorpay payment readiness',
+                            ].map((preset) => (
+                                <button
+                                    key={preset}
+                                    type="button"
+                                    onClick={() => {
+                                        setCopilotQuestion(preset)
+                                        handleAskCopilot(preset)
+                                    }}
+                                    className="text-xs px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
+                                >
+                                    {preset}
+                                </button>
+                            ))}
+                        </div>
+
+                        <form
+                            onSubmit={(e) => {
+                                e.preventDefault()
+                                handleAskCopilot()
+                            }}
+                            className="flex gap-2"
+                        >
+                            <input
+                                type="text"
+                                value={copilotQuestion}
+                                onChange={(e) => setCopilotQuestion(e.target.value)}
+                                placeholder="Ask FDE Copilot about deployment, MySQL, Razorpay, or client onboarding..."
+                                className="flex-1 rounded-xl border border-slate-300 px-4 py-2.5 text-xs outline-none focus:border-[#072654]"
+                            />
+                            <button
+                                type="submit"
+                                disabled={askingCopilot}
+                                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#072654] text-white text-xs font-semibold hover:bg-[#0b3575] transition disabled:opacity-60"
+                            >
+                                <Send size={14} /> {askingCopilot ? 'Analyzing...' : 'Ask AI Copilot'}
+                            </button>
+                        </form>
+
+                        {copilotThread.length > 0 && (
+                            <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
+                                {copilotThread.map((msg, idx) => (
+                                    <div key={idx} className={`rounded-xl p-4 text-xs ${msg.role === 'user' ? 'bg-[#072654] text-white ml-8' : 'bg-slate-50 border border-slate-200 text-slate-700 mr-4'}`}>
+                                        {msg.engine && (
+                                            <span className="inline-block text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 mb-2">
+                                                {msg.engine}
+                                            </span>
+                                        )}
+                                        <pre className="whitespace-pre-wrap font-sans leading-relaxed">{msg.text}</pre>
+                                        {msg.suggestedActions?.length > 0 && (
+                                            <div className="mt-3 flex flex-wrap gap-2">
+                                                {msg.suggestedActions.map((sa) => (
+                                                    <button
+                                                        key={sa.action}
+                                                        type="button"
+                                                        onClick={() => handleCopilotAction(sa.action)}
+                                                        className="px-3 py-1.5 rounded-lg bg-[#072654] text-white text-[11px] font-semibold hover:bg-[#0b3575] transition"
+                                                    >
+                                                        {sa.label}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                )}
+
+                {/* TAB 6: FEATURE FLAGS */}
+                {activeTab === 'flags' && (
+                    <div className="border border-slate-200 rounded-2xl p-6 bg-white space-y-4 max-w-2xl">
                         <div className="flex items-center gap-2">
                             <Sliders size={18} className="text-[#072654]" />
                             <div>
                                 <h2 className="text-base font-semibold text-slate-800">Runtime Feature Flags</h2>
-                                <p className="text-xs text-slate-500">Toggle deployment capabilities without redeploying</p>
+                                <p className="text-xs text-slate-500">These flags live-control the Promo Banner and `/payment` checkout options without redeploying</p>
                             </div>
                         </div>
 
                         <div className="space-y-3 pt-1">
                             {[
-                                { key: 'enableRazorpayTest', label: 'Razorpay Test Checkout' },
+                                { key: 'enableRazorpayTest', label: 'Card (Debit/Credit) via Razorpay Test' },
                                 { key: 'enableCOD', label: 'Cash on Delivery (COD)' },
                                 { key: 'enableUpiNetbanking', label: 'Online UPI / NetBanking' },
                                 { key: 'enablePromoBanner', label: 'Top 20% OFF Promo Banner' },
                             ].map((item) => (
-                                <div key={item.key} className="flex items-center justify-between p-3 rounded-xl border border-slate-200 bg-slate-50/50">
+                                <div key={item.key} className="flex items-center justify-between p-3.5 rounded-xl border border-slate-200 bg-slate-50/50">
                                     <span className="text-xs font-medium text-slate-700">{item.label}</span>
                                     <button
                                         type="button"
@@ -536,104 +898,7 @@ export default function FdeConsolePage() {
                             ))}
                         </div>
                     </div>
-                </div>
-
-                {/* Section 4: AI FDE Incident & Deployment Copilot */}
-                <div className="mt-8 border border-slate-200 rounded-2xl p-6 bg-white space-y-4">
-                    <div className="flex items-center justify-between flex-wrap gap-2">
-                        <div className="flex items-center gap-2.5">
-                            <div className="size-9 rounded-xl bg-[#072654] text-white flex items-center justify-center">
-                                <Bot size={18} />
-                            </div>
-                            <div>
-                                <h2 className="text-base font-semibold text-slate-800">AI FDE Incident &amp; Deployment Copilot</h2>
-                                <p className="text-xs text-slate-500">Multi-turn live DB &amp; integration diagnostics with one-click remediation actions</p>
-                            </div>
-                        </div>
-                        {copilotThread.length > 0 && (
-                            <button
-                                type="button"
-                                onClick={() => setCopilotThread([])}
-                                className="text-xs text-slate-500 hover:text-slate-700"
-                            >
-                                Clear Thread
-                            </button>
-                        )}
-                    </div>
-
-                    <div className="flex flex-wrap gap-2">
-                        {[
-                            'Audit my deployment & checkout readiness',
-                            'Why is Vercel not writing to MySQL?',
-                            'Generate client onboarding runbook',
-                            'Check Razorpay payment readiness',
-                        ].map((preset) => (
-                            <button
-                                key={preset}
-                                type="button"
-                                onClick={() => {
-                                    setCopilotQuestion(preset)
-                                    handleAskCopilot(preset)
-                                }}
-                                className="text-xs px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
-                            >
-                                {preset}
-                            </button>
-                        ))}
-                    </div>
-
-                    <form
-                        onSubmit={(e) => {
-                            e.preventDefault()
-                            handleAskCopilot()
-                        }}
-                        className="flex gap-2"
-                    >
-                        <input
-                            type="text"
-                            value={copilotQuestion}
-                            onChange={(e) => setCopilotQuestion(e.target.value)}
-                            placeholder="Ask FDE Copilot about deployment, MySQL, Razorpay, or client onboarding..."
-                            className="flex-1 rounded-xl border border-slate-300 px-4 py-2.5 text-xs outline-none focus:border-[#072654]"
-                        />
-                        <button
-                            type="submit"
-                            disabled={askingCopilot}
-                            className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#072654] text-white text-xs font-semibold hover:bg-[#0b3575] transition disabled:opacity-60"
-                        >
-                            <Send size={14} /> {askingCopilot ? 'Analyzing...' : 'Ask AI Copilot'}
-                        </button>
-                    </form>
-
-                    {copilotThread.length > 0 && (
-                        <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
-                            {copilotThread.map((msg, idx) => (
-                                <div key={idx} className={`rounded-xl p-4 text-xs ${msg.role === 'user' ? 'bg-[#072654] text-white ml-8' : 'bg-slate-50 border border-slate-200 text-slate-700 mr-4'}`}>
-                                    {msg.engine && (
-                                        <span className="inline-block text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 mb-2">
-                                            {msg.engine}
-                                        </span>
-                                    )}
-                                    <pre className="whitespace-pre-wrap font-sans leading-relaxed">{msg.text}</pre>
-                                    {msg.suggestedActions?.length > 0 && (
-                                        <div className="mt-3 flex flex-wrap gap-2">
-                                            {msg.suggestedActions.map((sa) => (
-                                                <button
-                                                    key={sa.action}
-                                                    type="button"
-                                                    onClick={() => handleCopilotAction(sa.action)}
-                                                    className="px-3 py-1.5 rounded-lg bg-[#072654] text-white text-[11px] font-semibold hover:bg-[#0b3575] transition"
-                                                >
-                                                    {sa.label}
-                                                </button>
-                                            ))}
-                                        </div>
-                                    )}
-                                </div>
-                            ))}
-                        </div>
-                    )}
-                </div>
+                )}
             </div>
         </div>
     )

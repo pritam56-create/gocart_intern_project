@@ -47,6 +47,20 @@ export default function PaymentPage() {
     const [selectedMethod, setSelectedMethod] = useState('CARD')
     const [showReviewModal, setShowReviewModal] = useState(false)
     const [showRazorpayModal, setShowRazorpayModal] = useState(false)
+    const [fdeFlags, setFdeFlags] = useState({
+        enableRazorpayTest: true,
+        enableCOD: true,
+        enableUpiNetbanking: true,
+    })
+
+    useEffect(() => {
+        try {
+            const savedFlags = JSON.parse(localStorage.getItem('gocart_fde_flags') || 'null')
+            if (savedFlags) setFdeFlags(savedFlags)
+        } catch {
+            // ignore
+        }
+    }, [])
 
     useEffect(() => {
         try {
@@ -213,7 +227,12 @@ export default function PaymentPage() {
                         </div>
 
                         <div className="space-y-3">
-                            {PAYMENT_OPTIONS.map((option, index) => {
+                            {PAYMENT_OPTIONS.filter((opt) => {
+                                if (opt.id === 'CARD') return fdeFlags.enableRazorpayTest !== false
+                                if (opt.id === 'COD') return fdeFlags.enableCOD !== false
+                                if (opt.id === 'UPI_NETBANKING') return fdeFlags.enableUpiNetbanking !== false
+                                return true
+                            }).map((option, index) => {
                                 const Icon = option.icon
                                 const isSelected = selectedMethod === option.id
                                 return (

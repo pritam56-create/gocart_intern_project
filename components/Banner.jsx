@@ -6,6 +6,17 @@ export default function Banner() {
 
     const [isOpen, setIsOpen] = React.useState(true);
 
+    React.useEffect(() => {
+        try {
+            const flags = JSON.parse(localStorage.getItem('gocart_fde_flags') || 'null');
+            if (flags && flags.enablePromoBanner === false) {
+                setIsOpen(false);
+            }
+        } catch {
+            // ignore
+        }
+    }, []);
+
     const handleClaim = () => {
         try {
             localStorage.setItem('claimedCoupon', 'NEW20');
