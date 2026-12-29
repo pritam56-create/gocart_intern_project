@@ -123,7 +123,7 @@ export default function PaymentPage() {
         }
 
         try {
-            await fetch('/api/orders', {
+            const res = await fetch('/api/orders', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -141,8 +141,12 @@ export default function PaymentPage() {
                     address: orderData?.selectedAddress || null,
                 }),
             })
-        } catch {
-            // allow local checkout completion even if MySQL is not started yet
+            if (!res.ok) {
+                const errData = await res.json().catch(() => ({}))
+                console.error('Order API error:', errData)
+            }
+        } catch (err) {
+            console.error('Order API network error:', err)
         }
 
         try {

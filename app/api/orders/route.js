@@ -58,27 +58,38 @@ export async function POST(request) {
                 create: { id: userId, name: userName, email: userEmail, image: '', cart: {} },
             })
 
-            // Ensure store exists
-            await tx.store.upsert({
-                where: { id: storeId },
-                update: {},
-                create: {
-                    id: storeId,
-                    userId,
-                    name: 'Happy Shop',
-                    description: 'GoCart Store',
-                    username: `store_${storeId}`,
-                    address: '794 Francisco, 94102',
-                    status: 'approved',
-                    isActive: true,
-                    logo: '',
-                    email: 'store@gocart.com',
-                    contact: '+1-212-456-7890',
-                },
-            })
+            // Ensure store exists (use a dedicated owner userId so Store.userId @unique never collides)
+            const existingStore = await tx.store.findUnique({ where: { id: storeId } })
+            if (!existingStore) {
+                const ownerId = `owner_${storeId}`
+                await tx.user.upsert({
+                    where: { id: ownerId },
+                    update: {},
+                    create: { id: ownerId, name: 'Store Owner', email: `${ownerId}@gocart.com`, image: '', cart: {} },
+                })
+                await tx.store.create({
+                    data: {
+                        id: storeId,
+                        userId: ownerId,
+                        name: 'Happy Shop',
+                        description: 'GoCart Store',
+                        username: `store_${storeId}`,
+                        address: '794 Francisco, 94102',
+                        status: 'approved',
+                        isActive: true,
+                        logo: '',
+                        email: 'store@gocart.com',
+                        contact: '+1-212-456-7890',
+                    },
+                })
+            }
 
-            // Ensure address exists
-            let addressId = address?.id
+            // Ensure address exists in MySQL (even if Redux passed a dummy id like addr_1)
+            let addressId = null
+            if (address?.id) {
+                const existingAddr = await tx.address.findUnique({ where: { id: address.id } })
+                if (existingAddr) addressId = existingAddr.id
+            }
             if (!addressId) {
                 const createdAddr = await tx.address.create({
                     data: {
