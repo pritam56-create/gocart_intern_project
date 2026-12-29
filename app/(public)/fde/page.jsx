@@ -77,8 +77,7 @@ export default function FdeConsolePage() {
     const [enriching, setEnriching] = useState(false)
 
     const [copilotQuestion, setCopilotQuestion] = useState('Audit my deployment & checkout readiness')
-    const [copilotAnswer, setCopilotAnswer] = useState('')
-    const [copilotEngine, setCopilotEngine] = useState('')
+    const [copilotThread, setCopilotThread] = useState([])
     const [askingCopilot, setAskingCopilot] = useState(false)
 
     const [flags, setFlags] = useState({
@@ -251,20 +250,37 @@ export default function FdeConsolePage() {
         const q = (customQ ?? copilotQuestion).trim()
         if (!q || askingCopilot) return
         setAskingCopilot(true)
+        const historySnapshot = copilotThread.map((m) => ({ role: m.role, text: m.text }))
+        setCopilotThread((prev) => [...prev, { role: 'user', text: q }])
+        if (!customQ) setCopilotQuestion('')
+
         try {
             const res = await fetch('/api/ai/fde-copilot', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ question: q, telemetry: statusData }),
+                body: JSON.stringify({ question: q, telemetry: statusData, history: historySnapshot }),
             })
             const data = await res.json()
-            setCopilotAnswer(data?.answer || 'No response')
-            setCopilotEngine(data?.engine || '')
+            setCopilotThread((prev) => [
+                ...prev,
+                {
+                    role: 'assistant',
+                    text: data?.answer || 'No response',
+                    engine: data?.engine || '',
+                    suggestedActions: data?.suggestedActions || [],
+                },
+            ])
         } catch {
             toast.error('AI Copilot request failed')
         } finally {
             setAskingCopilot(false)
         }
+    }
+
+    const handleCopilotAction = (action) => {
+        if (action === 'run_smoke') runSmokeTests()
+        else if (action === 'refresh_status') fetchStatus()
+        else if (action === 'ai_enrich') handleAiEnrichCsv()
     }
 
     return (
@@ -531,13 +547,17 @@ export default function FdeConsolePage() {
                             </div>
                             <div>
                                 <h2 className="text-base font-semibold text-slate-800">AI FDE Incident &amp; Deployment Copilot</h2>
-                                <p className="text-xs text-slate-500">Analyzes your live MySQL, Razorpay, and runtime telemetry to diagnose issues and generate runbooks</p>
+                                <p className="text-xs text-slate-500">Multi-turn live DB &amp; integration diagnostics with one-click remediation actions</p>
                             </div>
                         </div>
-                        {copilotEngine && (
-                            <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-                                Engine: {copilotEngine}
-                            </span>
+                        {copilotThread.length > 0 && (
+                            <button
+                                type="button"
+                                onClick={() => setCopilotThread([])}
+                                className="text-xs text-slate-500 hover:text-slate-700"
+                            >
+                                Clear Thread
+                            </button>
                         )}
                     </div>
 
@@ -585,10 +605,33 @@ export default function FdeConsolePage() {
                         </button>
                     </form>
 
-                    {copilotAnswer && (
-                        <pre className="whitespace-pre-wrap rounded-xl bg-slate-50 border border-slate-200 p-4 text-xs text-slate-700 font-sans leading-relaxed">
-                            {copilotAnswer}
-                        </pre>
+                    {copilotThread.length > 0 && (
+                        <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
+                            {copilotThread.map((msg, idx) => (
+                                <div key={idx} className={`rounded-xl p-4 text-xs ${msg.role === 'user' ? 'bg-[#072654] text-white ml-8' : 'bg-slate-50 border border-slate-200 text-slate-700 mr-4'}`}>
+                                    {msg.engine && (
+                                        <span className="inline-block text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 mb-2">
+                                            {msg.engine}
+                                        </span>
+                                    )}
+                                    <pre className="whitespace-pre-wrap font-sans leading-relaxed">{msg.text}</pre>
+                                    {msg.suggestedActions?.length > 0 && (
+                                        <div className="mt-3 flex flex-wrap gap-2">
+                                            {msg.suggestedActions.map((sa) => (
+                                                <button
+                                                    key={sa.action}
+                                                    type="button"
+                                                    onClick={() => handleCopilotAction(sa.action)}
+                                                    className="px-3 py-1.5 rounded-lg bg-[#072654] text-white text-[11px] font-semibold hover:bg-[#0b3575] transition"
+                                                >
+                                                    {sa.label}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                            ))}
+                        </div>
                     )}
                 </div>
             </div>

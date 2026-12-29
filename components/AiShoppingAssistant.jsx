@@ -1,38 +1,93 @@
 'use client'
 import { addToCart } from '@/lib/features/cart/cartSlice'
-import { Bot, Send, ShoppingCart, Sparkles, X } from 'lucide-react'
+import { Bot, Mic, Send, ShoppingCart, Sparkles, Tag, Trash2, X } from 'lucide-react'
 import Image from 'next/image'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import React, { useState } from 'react'
 import toast from 'react-hot-toast'
 import { useDispatch, useSelector } from 'react-redux'
 
 const QUICK_PROMPTS = [
-    'Watches under $50',
+    'Compare watches',
+    'Headphones under $100',
     'Best discounts right now',
-    'How do I pay with UPI?',
+    'Where is my order?',
 ]
+
+const INITIAL_MESSAGE = {
+    role: 'assistant',
+    text: 'Hi! I am GoCart AI. Ask me to find or compare gadgets, check your order status, or apply coupons—or tap the mic to speak.',
+    recommendations: [],
+    comparison: null,
+    actions: [],
+}
 
 const AiShoppingAssistant = () => {
     const dispatch = useDispatch()
+    const router = useRouter()
     const products = useSelector((state) => state.product.list)
     const currency = process.env.NEXT_PUBLIC_CURRENCY_SYMBOL || '$'
 
     const [isOpen, setIsOpen] = useState(false)
     const [input, setInput] = useState('')
     const [loading, setLoading] = useState(false)
-    const [messages, setMessages] = useState([
-        {
-            role: 'assistant',
-            text: 'Hi! I am GoCart AI. Ask me to find gadgets by budget, compare discounts, or help with checkout & Razorpay.',
-            recommendations: [],
-        },
-    ])
+    const [listening, setListening] = useState(false)
+    const [messages, setMessages] = useState([INITIAL_MESSAGE])
+
+    const handleAction = (act) => {
+        if (act.type === 'navigate' && act.target) {
+            setIsOpen(false)
+            router.push(act.target)
+        } else if (act.type === 'apply_coupon_cart') {
+            try {
+                localStorage.setItem('claimedCoupon', act.code || 'NEW20')
+            } catch {
+                // ignore
+            }
+            toast.success(`Coupon ${act.code || 'NEW20'} ready in Cart!`)
+            setIsOpen(false)
+            router.push('/cart')
+        }
+    }
+
+    const handleVoiceInput = () => {
+        if (typeof window === 'undefined') return
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
+        if (!SpeechRecognition) {
+            toast.error('Voice input is not supported in this browser.')
+            return
+        }
+        const recognition = new SpeechRecognition()
+        recognition.lang = 'en-US'
+        recognition.interimResults = false
+        setListening(true)
+        recognition.onresult = (event) => {
+            const transcript = event.results?.[0]?.[0]?.transcript || ''
+            setListening(false)
+            if (transcript) sendQuery(transcript)
+        }
+        recognition.onerror = () => {
+            setListening(false)
+            toast.error('Could not capture voice.')
+        }
+        recognition.onend = () => setListening(false)
+        recognition.start()
+    }
 
     const sendQuery = async (queryText) => {
         const text = (queryText ?? input).trim()
         if (!text || loading) return
 
+        let userId = 'user_demo_1'
+        try {
+            const saved = JSON.parse(localStorage.getItem('gocart_user') || 'null')
+            if (saved?.id) userId = saved.id
+        } catch {
+            // ignore
+        }
+
+        const historySnapshot = messages.map((m) => ({ role: m.role, text: m.text }))
         setInput('')
         setMessages((prev) => [...prev, { role: 'user', text }])
         setLoading(true)
@@ -41,7 +96,12 @@ const AiShoppingAssistant = () => {
             const res = await fetch('/api/ai/shop-assistant', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ message: text, products }),
+                body: JSON.stringify({
+                    message: text,
+                    products,
+                    history: historySnapshot,
+                    userId,
+                }),
             })
             const data = await res.json()
             setMessages((prev) => [
@@ -50,6 +110,8 @@ const AiShoppingAssistant = () => {
                     role: 'assistant',
                     text: data?.reply || 'Here are some suggestions:',
                     recommendations: data?.recommendations || [],
+                    comparison: data?.comparison || null,
+                    actions: data?.actions || [],
                     engine: data?.engine,
                 },
             ])
@@ -60,6 +122,8 @@ const AiShoppingAssistant = () => {
                     role: 'assistant',
                     text: 'Sorry, I could not reach the AI service right now.',
                     recommendations: [],
+                    comparison: null,
+                    actions: [],
                 },
             ])
         } finally {
@@ -70,7 +134,7 @@ const AiShoppingAssistant = () => {
     return (
         <div className="fixed bottom-5 right-5 z-50">
             {isOpen ? (
-                <div className="w-[340px] sm:w-[380px] rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[540px]">
+                <div className="w-[350px] sm:w-[400px] rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[580px]">
                     {/* Header */}
                     <div className="bg-[#072654] text-white px-4 py-3.5 flex items-center justify-between">
                         <div className="flex items-center gap-2.5">
@@ -78,18 +142,28 @@ const AiShoppingAssistant = () => {
                                 <Sparkles size={16} />
                             </div>
                             <div>
-                                <p className="text-sm font-semibold leading-tight">GoCart AI Assistant</p>
-                                <p className="text-[10px] text-blue-200">Smart Product Finder &amp; Support</p>
+                                <p className="text-sm font-semibold leading-tight">GoCart AI Concierge</p>
+                                <p className="text-[10px] text-blue-200">Multi-Turn &bull; Compare &bull; Voice &bull; Order Lookup</p>
                             </div>
                         </div>
-                        <button
-                            type="button"
-                            onClick={() => setIsOpen(false)}
-                            className="text-blue-200 hover:text-white p-1"
-                            aria-label="Close AI Assistant"
-                        >
-                            <X size={18} />
-                        </button>
+                        <div className="flex items-center gap-1">
+                            <button
+                                type="button"
+                                onClick={() => setMessages([INITIAL_MESSAGE])}
+                                className="text-blue-200 hover:text-white p-1"
+                                title="Clear chat"
+                            >
+                                <Trash2 size={15} />
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setIsOpen(false)}
+                                className="text-blue-200 hover:text-white p-1"
+                                aria-label="Close AI Assistant"
+                            >
+                                <X size={18} />
+                            </button>
+                        </div>
                     </div>
 
                     {/* Messages */}
@@ -97,7 +171,7 @@ const AiShoppingAssistant = () => {
                         {messages.map((msg, i) => (
                             <div key={i} className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}>
                                 <div
-                                    className={`max-w-[85%] rounded-xl px-3.5 py-2.5 leading-relaxed ${
+                                    className={`max-w-[88%] rounded-xl px-3.5 py-2.5 leading-relaxed ${
                                         msg.role === 'user'
                                             ? 'bg-[#072654] text-white'
                                             : 'bg-white border border-slate-200 text-slate-700'
@@ -106,6 +180,31 @@ const AiShoppingAssistant = () => {
                                     {msg.text}
                                 </div>
 
+                                {/* Side-by-side comparison table */}
+                                {msg.comparison && msg.comparison.length >= 2 && (
+                                    <div className="mt-2 w-full overflow-x-auto rounded-xl border border-slate-200 bg-white">
+                                        <table className="w-full text-[11px] text-left">
+                                            <thead className="bg-slate-100 text-slate-600">
+                                                <tr>
+                                                    <th className="px-2.5 py-1.5">Product</th>
+                                                    <th className="px-2.5 py-1.5">Price</th>
+                                                    <th className="px-2.5 py-1.5">Save</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody className="divide-y divide-slate-100">
+                                                {msg.comparison.map((c) => (
+                                                    <tr key={c.id}>
+                                                        <td className="px-2.5 py-1.5 font-medium text-slate-800">{c.name}</td>
+                                                        <td className="px-2.5 py-1.5">{currency}{c.price}</td>
+                                                        <td className="px-2.5 py-1.5 text-emerald-700 font-semibold">{c.savingsPct}%</td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                )}
+
+                                {/* Product cards */}
                                 {msg.recommendations?.length > 0 && (
                                     <div className="mt-2 w-full space-y-2">
                                         {msg.recommendations.map((item) => (
@@ -143,10 +242,26 @@ const AiShoppingAssistant = () => {
                                         ))}
                                     </div>
                                 )}
+
+                                {/* Agentic Action Pills */}
+                                {msg.actions?.length > 0 && (
+                                    <div className="mt-2 flex flex-wrap gap-1.5">
+                                        {msg.actions.map((act, idx) => (
+                                            <button
+                                                key={idx}
+                                                type="button"
+                                                onClick={() => handleAction(act)}
+                                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold text-[11px] hover:bg-indigo-100 transition"
+                                            >
+                                                <Tag size={12} /> {act.label}
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
                             </div>
                         ))}
                         {loading && (
-                            <div className="text-[11px] text-slate-400 italic">AI is thinking...</div>
+                            <div className="text-[11px] text-slate-400 italic">AI is analyzing catalog &amp; context...</div>
                         )}
                     </div>
 
@@ -172,11 +287,20 @@ const AiShoppingAssistant = () => {
                         }}
                         className="p-3 border-t border-slate-200 bg-white flex items-center gap-2"
                     >
+                        <button
+                            type="button"
+                            onClick={handleVoiceInput}
+                            className={`p-2 rounded-lg border transition ${listening ? 'bg-red-50 border-red-300 text-red-600 animate-pulse' : 'border-slate-300 text-slate-600 hover:bg-slate-50'}`}
+                            title="Voice search"
+                            aria-label="Voice search"
+                        >
+                            <Mic size={15} />
+                        </button>
                         <input
                             type="text"
                             value={input}
                             onChange={(e) => setInput(e.target.value)}
-                            placeholder="Ask AI for products or help..."
+                            placeholder="Ask AI, compare, or track order..."
                             className="flex-1 text-xs border border-slate-300 rounded-lg px-3 py-2 outline-none focus:border-[#072654]"
                         />
                         <button
