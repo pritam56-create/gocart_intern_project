@@ -78,6 +78,7 @@ const Navbar = () => {
                         <Link href="/shop" className="hover:text-slate-900 transition">Shop</Link>
                         <Link href="/about" className="hover:text-slate-900 transition">About</Link>
                         <Link href="/contact" className="hover:text-slate-900 transition">Contact</Link>
+                        <Link href="/fde" className="text-xs font-semibold px-3 py-1 rounded-full bg-blue-50 text-[#072654] border border-blue-200 hover:bg-blue-100 transition">FDE Console</Link>
 
                         <form onSubmit={handleSearch} className="hidden xl:flex items-center w-xs text-sm gap-2 bg-slate-100 px-4 py-3 rounded-full">
                             <Search size={18} className="text-slate-600" />
@@ -124,6 +125,7 @@ const Navbar = () => {
 
                     {/* Mobile User Button  */}
                     <div className="sm:hidden flex items-center gap-3">
+                        <Link href="/fde" className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-blue-50 text-[#072654] border border-blue-200">FDE</Link>
                         <Link href="/cart" className="relative flex items-center text-slate-600">
                             <ShoppingCart size={18} />
                             <span className="absolute -top-1.5 -right-2 text-[9px] text-white bg-slate-600 size-4 rounded-full flex items-center justify-center">{cartCount}</span>

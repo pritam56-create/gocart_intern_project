@@ -18,6 +18,29 @@ import React, { useEffect, useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
 import { useDispatch, useSelector } from 'react-redux'
 
+const FDE_COURSE_MODULES = [
+    {
+        module: 'Module 1: Deployment & DB Integration',
+        appliedIn: 'MySQL + Prisma ORM, /api/health, and /api/fde/status latency & row-count telemetry',
+    },
+    {
+        module: 'Module 2: Client Data Onboarding',
+        appliedIn: 'CSV Bulk Catalog Importer with schema validation & one-click storefront sync',
+    },
+    {
+        module: 'Module 3: Payment & Gateway Readiness',
+        appliedIn: 'Card / COD / UPI-NetBanking checkout + Razorpay Test SDK & signature verification',
+    },
+    {
+        module: 'Module 4: Observability & Smoke Testing',
+        appliedIn: 'Automated API smoke test runner measuring HTTP status & response time (ms)',
+    },
+    {
+        module: 'Module 5: Runtime Feature Flags',
+        appliedIn: 'Zero-redeploy toggles for payment methods and promotional banners',
+    },
+]
+
 const SAMPLE_CSV = `name,category,price,mrp,description
 Smart Fitness Band Pro,Watch,49,79,Waterproof AMOLED fitness tracker imported during client onboarding
 Noise Canceling Earbuds X2,Earphones,69,99,Active noise cancellation with 30-hour battery case
@@ -193,10 +216,30 @@ export default function FdeConsolePage() {
             <div className="max-w-7xl mx-auto">
                 <PageTitle
                     heading="FDE Deployment Console"
-                    text="Forward Deployed Engineer toolkit: live integration health, smoke tests, client CSV onboarding, and runtime feature flags."
+                    text="Forward Deployment Engineer (FDE) Course Project — live integration health, smoke tests, client CSV onboarding, and runtime feature flags."
                     linkText="Back to Shop"
                     path="/shop"
                 />
+
+                {/* FDE Course Showcase Banner */}
+                <div className="rounded-2xl bg-gradient-to-r from-[#072654] to-[#134691] text-white p-6 mb-8">
+                    <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
+                        <div>
+                            <span className="inline-block text-[11px] font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-blue-400/20 text-blue-100 border border-blue-300/30 mb-2">
+                                Forward Deployment Engineer (FDE) Course Showcase
+                            </span>
+                            <h2 className="text-lg sm:text-xl font-semibold">GoCart Production Deployment &amp; Client Onboarding Architecture</h2>
+                        </div>
+                    </div>
+                    <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                        {FDE_COURSE_MODULES.map((item) => (
+                            <div key={item.module} className="rounded-xl bg-white/10 border border-white/15 p-3.5">
+                                <p className="text-xs font-semibold text-blue-100">{item.module}</p>
+                                <p className="text-[11px] text-blue-50/90 mt-1 leading-relaxed">{item.appliedIn}</p>
+                            </div>
+                        ))}
+                    </div>
+                </div>
 
                 {/* Top Action Bar */}
                 <div className="flex flex-wrap items-center justify-between gap-4 mb-6">

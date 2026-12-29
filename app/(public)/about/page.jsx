@@ -56,6 +56,12 @@ export default function AboutPage() {
                             >
                                 <Store size={16} /> Become a Vendor
                             </Link>
+                            <Link
+                                href="/fde"
+                                className="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-[#072654] text-white text-sm font-medium hover:bg-[#0b3575] transition"
+                            >
+                                <ShieldCheck size={16} /> FDE Course Console
+                            </Link>
                         </div>
                     </div>
 
